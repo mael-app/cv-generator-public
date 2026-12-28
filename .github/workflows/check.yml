@@ -1,0 +1,24 @@
+name: Temporary image check
+on:
+  push:
+    branches: ["ci-check/**"]
+permissions:
+  contents: read
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["25.13.0", "26.3.0"]
+    steps:
+      - uses: actions/checkout@v7
+      - run: sed -i '1s/:.*/:${{ matrix.image }}/' Dockerfile && head -1 Dockerfile && docker build -t cv-check .
+      - name: Generate a PDF in the container
+        run: |
+          docker run -d --name cv-check -p 3000:3000 cv-check
+          for _ in $(seq 1 30); do curl -s -o /dev/null localhost:3000/ && break; sleep 2; done
+          docker exec cv-check node --version
+          code=$(curl -s -m 120 -o out.pdf -w '%{http_code}' -A 'Mozilla/5.0 Chrome/140' -H 'sec-fetch-mode: cors' -F 'cv=<cv.example.json' -F color=005eb8 localhost:3000/api/generate)
+          echo "HTTP $code"; docker logs cv-check | tail -20; file out.pdf; ls -l out.pdf
+          [ "$code" = 200 ] && head -c 5 out.pdf | grep -q '%PDF-'
